@@ -1,0 +1,4 @@
+date,amount,currency,description,type,reference
+2025-05-23,1500,USD,Invoice Payment,credit,INV-1001
+2025-05-21,200,USD,Office Supplies,debit,EXP-2002
+2025-05-22,500,USD,Consulting Fee,credit,CONS-3003 

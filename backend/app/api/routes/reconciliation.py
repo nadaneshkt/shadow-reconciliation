@@ -1,0 +1,91 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from app.auth.auth import get_current_user, get_db
+from app.models.user import User
+from app.schemas.reconciliation import ReconciliationResult, ReconciliationRunCreate, ReconciliationRunOut, ReconciliationMismatchOut
+from app.crud.transaction import get_transactions_filtered
+from app.crud.settings import get_matching_setting_by_user
+from app.utils.reconcile_engine import reconcile_transactions
+from app.crud import reconciliation as reconciliation_crud
+from typing import List
+
+router = APIRouter(prefix="/reconcile", tags=["reconciliation"])
+
+@router.post("/preview", response_model=ReconciliationResult)
+def run_reconciliation(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    # Pull all transactions for the user
+    transactions = get_transactions_filtered(db, user_id=current_user.id)
+    # Fetch matching settings or use defaults
+    settings = get_matching_setting_by_user(db, user_id=current_user.id)
+    if not settings:
+        settings = type("Settings", (), {
+            "amount_tolerance": 0.0,
+            "date_tolerance_days": 0,
+            "ignore_case_in_reference": False
+        })()
+    # Run reconciliation logic
+    result = reconcile_transactions(transactions, settings)
+    return result
+
+@router.post("/save", response_model=ReconciliationRunOut)
+def save_reconciliation_run(
+    run_data: ReconciliationRunCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return reconciliation_crud.save_reconciliation_run(
+        db=db, run_data=run_data, user_id=current_user.id
+    )
+
+@router.get("/history", response_model=List[ReconciliationRunOut])
+def get_reconciliation_history(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return reconciliation_crud.get_user_reconciliation_history(
+        db=db, user_id=current_user.id
+    )
+
+@router.post("/", response_model=ReconciliationRunOut)
+def run_and_save_reconciliation(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    # Step 1: Fetch transactions and settings
+    transactions = get_transactions_filtered(db, user_id=current_user.id)
+    settings = get_matching_setting_by_user(db, user_id=current_user.id)
+
+    if not settings:
+        # Default matching settings
+        settings = type("Settings", (), {
+            "amount_tolerance": 0.0,
+            "date_tolerance_days": 0,
+            "ignore_case_in_reference": False
+        })()
+
+    # Step 2: Run reconciliation engine
+    result = reconcile_transactions(transactions, settings)
+
+    def to_dict_list(objs):
+        return [obj.dict() if hasattr(obj, "dict") else obj for obj in objs]
+
+    # Step 3: Save reconciliation run
+    run_data = ReconciliationRunCreate(
+        exact_matches=result.exact_matches,
+        fuzzy_matches=result.fuzzy_matches,
+        unmatched_a=to_dict_list(result.unmatched_a),
+        unmatched_b=to_dict_list(result.unmatched_b),
+        duplicates_a=to_dict_list(result.duplicates_a),
+        duplicates_b=to_dict_list(result.duplicates_b),
+        settings_used=result.settings_used,
+    )
+
+    saved_run = reconciliation_crud.save_reconciliation_run(
+        db=db, run_data=run_data, user_id=current_user.id
+    )
+
+    return saved_run
+

@@ -1,0 +1,4 @@
+date,amount,currency,description,type,reference
+2025-05-20,1500,USD,Client Payment,credit,INV-1001
+2025-05-23,100,USD,Bank Fee,debit,FEE-4004
+2025-05-24,300,USD,Travel Expense,debit,EXP-5005 

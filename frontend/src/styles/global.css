@@ -1,0 +1,34 @@
+/* src/styles/global.css */
+
+/* Tailwind base, components, and utilities */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Provide fallback and cross-browser text-size-adjust */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Optional: reset margins and set box-sizing */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* Set a comfortable base font */
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  color: #111827;  /* Gray-900 */
+  background-color: #F9FAFB;  /* Gray-50 */
+}
+
+/* Improve rendering for high-DPI screens */
+img, video {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}

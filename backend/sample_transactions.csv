@@ -1,0 +1,4 @@
+TxnDate,TxnAmount,CurrencyCode,Description,RefID
+2024-05-01,1000,USD,Office Rent,INV-001
+2024-05-02,500,USD,Utilities,INV-002
+2024-05-03,750,USD,Software,INV-003 
