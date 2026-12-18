@@ -1,23 +1,42 @@
-from typing import List, Any
+from typing import List, Any, Optional
 from app.schemas.transaction import TransactionRead
 from app.schemas.reconciliation import ReconciliationResult, TransactionPair, FuzzyMatchGroup
-from datetime import timedelta
 from collections import defaultdict
-import itertools
-import hashlib
 
-def reconcile_transactions(transactions: List[TransactionRead], settings: Any) -> ReconciliationResult:
+def reconcile_transactions(
+    transactions: List[TransactionRead],
+    settings: Any,
+    source_a: Optional[str] = None,
+    source_b: Optional[str] = None,
+) -> ReconciliationResult:
     """
     Core reconciliation logic: Matches transactions based on strict and fuzzy rules.
+    Transactions are split into source A and source B using their actual `source` value.
     """
 
-    # === Step 1: Split Transactions into Two Groups ===
-    # Fallback demo logic: use consistent hash of UUID to split
-    def hash_group(t: TransactionRead) -> int:
-        return int(hashlib.sha1(str(t.id).encode()).hexdigest(), 16) % 2
+    # === Step 1: Split Transactions into Two Groups by source ===
+    available_sources: List[str] = []
+    for t in transactions:
+        src = getattr(t, "source", None)
+        if src and src not in available_sources:
+            available_sources.append(src)
 
-    txns_a = [t for t in transactions if hash_group(t) == 0]
-    txns_b = [t for t in transactions if hash_group(t) == 1]
+    if source_a is None and source_b is None:
+        source_a = available_sources[0] if available_sources else None
+        source_b = next((src for src in available_sources if src != source_a), None)
+    elif source_a is None:
+        source_a = next((src for src in available_sources if src != source_b), None)
+    elif source_b is None:
+        source_b = next((src for src in available_sources if src != source_a), None)
+
+    txns_a = [
+        t for t in transactions
+        if source_a is not None and getattr(t, "source", None) == source_a
+    ]
+    txns_b = [
+        t for t in transactions
+        if source_b is not None and getattr(t, "source", None) == source_b
+    ]
 
     # === Step 2: Pull reconciliation settings ===
     amount_tol = getattr(settings, 'amount_tolerance', 0.0)
@@ -48,6 +67,12 @@ def reconcile_transactions(transactions: List[TransactionRead], settings: Any) -
     matched_b_ids = set()
 
     for t in txns_a:
+        # An empty reference cannot identify an exact match. Leave both sides
+        # unmatched so the fuzzy stage (which also guards empty references) is
+        # the only place references can participate in matching.
+        if not (t.reference or "").strip():
+            unmatched_a.append(t)
+            continue
         key = txn_key(t)
         if key in b_lookup:
             exact_matches.append(TransactionPair(
@@ -85,10 +110,14 @@ def reconcile_transactions(transactions: List[TransactionRead], settings: Any) -
                 ref_a = ref_a.lower()
                 ref_b = ref_b.lower()
 
-            if ref_a and ref_b and (ref_a in ref_b or ref_b in ref_a):
-                reason = f"amount±{amount_tol}, date±{date_tol}d, ref~"
-            elif ref_a == ref_b:
+            # Empty references must not match each other.
+            if not ref_a.strip() or not ref_b.strip():
+                continue
+
+            if ref_a == ref_b:
                 reason = f"amount±{amount_tol}, date±{date_tol}d, ref=exact"
+            elif ref_a in ref_b or ref_b in ref_a:
+                reason = f"amount±{amount_tol}, date±{date_tol}d, ref~"
             else:
                 continue
 

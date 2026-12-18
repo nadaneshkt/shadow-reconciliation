@@ -18,7 +18,7 @@ async def resolve_mismatch_endpoint(
     db: Session = Depends(get_db)
 ):
     resolution_notes = req.resolution_notes if req else None
-    result = await resolve_mismatch(db, mismatch_id, current_user.id, req.resolution_notes)
+    result = await resolve_mismatch(db, mismatch_id, current_user.id, resolution_notes)
     if result is None:
         raise HTTPException(status_code=404, detail="Mismatch not found.")
     if result is False:

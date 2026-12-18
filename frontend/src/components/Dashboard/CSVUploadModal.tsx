@@ -33,6 +33,7 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
     type: null,
     reference: null
   });
+  const [allRows, setAllRows] = useState<PreviewRow[]>([]);
   const [previewData, setPreviewData] = useState<PreviewRow[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +86,9 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
       
       const mapResponse = await fetch('http://localhost:8000/transactions/map-columns', {
         method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('token')}`
+        },
         body: formData
       });
 
@@ -96,8 +100,9 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
       const reader = new FileReader();
       reader.onload = (e) => {
         const text = e.target?.result as string;
-        const lines = text.split('\n').slice(1, 6); // Skip header, take 5 rows
-        const preview = lines.map(line => {
+        const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+        const dataLines = lines.slice(1); // Skip header, keep all data rows
+        const rows = dataLines.map(line => {
           const values = line.split(',').map(v => v.trim().replace(/"/g, ''));
           const row: PreviewRow = {};
           headers.forEach((header, index) => {
@@ -105,7 +110,8 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
           });
           return row;
         });
-        setPreviewData(preview);
+        setAllRows(rows);
+        setPreviewData(rows.slice(0, 5)); // Show first 5 rows in preview
         setStep('preview');
       };
       reader.readAsText(file);
@@ -142,7 +148,7 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
     console.log('File:', file);
     console.log('Source:', source);
     console.log('Mapping:', mapping);
-    console.log('Preview data:', previewData);
+    console.log('Rows to upload:', allRows.length);
     
     if (!file) {
       setError('No file selected');
@@ -162,8 +168,8 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
     try {
       console.log('Starting upload process...');
       
-      // Transform the CSV data with the correct column names
-      const transformedData = previewData
+      // Transform all CSV rows using the selected column mapping
+      const transformedData = allRows
         .map((row, index) => {
           console.log(`Processing row ${index + 1}:`, row);
           
@@ -285,6 +291,7 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
       type: null,
       reference: null
     });
+    setAllRows([]);
     setPreviewData([]);
     setError(null);
   };

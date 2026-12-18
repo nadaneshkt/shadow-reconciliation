@@ -14,7 +14,10 @@ def add_annotation(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    return create_annotation(db, user_id=current_user.id, data=data)
+    try:
+        return create_annotation(db, user_id=current_user.id, data=data)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
 
 @router.get("/", response_model=List[AnnotationRead])
 def fetch_annotations(

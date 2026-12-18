@@ -1,4 +1,4 @@
-import { PieChart, Pie, Cell, Tooltip, Legend } from "recharts";
+import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from "recharts";
 
 interface Transaction {
   id: string;
@@ -23,26 +23,25 @@ function TransactionsChart({ data = [] }: { data: Transaction[] }) {
   const COLORS = ["#4ade80", "#f87171"];
 
   return (
-    <div className="bg-gray-50 p-4 rounded-lg shadow-md">
-      <h2 className="text-2xl font-semibold">Reconciliation Trends</h2>
-      <PieChart width={400} height={400}>
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
         <Pie
           data={chartData}
           dataKey="value"
           nameKey="name"
           cx="50%"
           cy="50%"
-          outerRadius={100}
+          outerRadius={80}
           label
         >
           {chartData.map((_, index) => (
-            <Cell key={`cell-${index}`} fill={COLORS[index]} />
+            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
           ))}
         </Pie>
         <Tooltip />
         <Legend />
       </PieChart>
-    </div>
+    </ResponsiveContainer>
   );
 }
 

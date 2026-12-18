@@ -10,6 +10,7 @@ from app.utils.datetime import clean_dates
 from app.schemas.reconciliation import MismatchOut
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Mismatch
+from app.models.transaction import Transaction
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 from uuid import UUID
@@ -39,9 +40,38 @@ def get_mismatches_for_run(db: Session, run_id: int, user_id: int) -> Dict[str, 
 
 UTC = timezone.utc 
 
-def save_reconciliation_run(db: Session, run_data: ReconciliationRunCreate, user_id: int) -> ReconciliationRun:
+def save_reconciliation_run(db: Session, run_data: ReconciliationRunCreate, user_id: UUID) -> ReconciliationRun:
     # Use jsonable_encoder to serialize all fields properly (UUIDs, datetimes, nested models)
     encoded_data = jsonable_encoder(run_data)
+
+    # Validate every transaction that will become a Mismatch before writing anything.
+    transaction_ids = []
+    seen_ids = set()
+    for tx in encoded_data.get("unmatched_a", []) + encoded_data.get("unmatched_b", []):
+        try:
+            tx_id = tx["id"] if isinstance(tx, dict) else tx
+            tx_uuid = UUID(str(tx_id))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise HTTPException(
+                status_code=400,
+                detail="Reconciliation data contains an invalid transaction ID.",
+            )
+        if tx_uuid not in seen_ids:
+            seen_ids.add(tx_uuid)
+            transaction_ids.append(tx_uuid)
+
+    if transaction_ids:
+        owned_ids = {
+            row[0]
+            for row in db.query(Transaction.id)
+            .filter(Transaction.user_id == user_id, Transaction.id.in_(transaction_ids))
+            .all()
+        }
+        if set(transaction_ids) - owned_ids:
+            raise HTTPException(
+                status_code=403,
+                detail="One or more unmatched transactions do not belong to the current user.",
+            )
 
     run = ReconciliationRun(
         user_id=user_id,
@@ -56,24 +86,16 @@ def save_reconciliation_run(db: Session, run_data: ReconciliationRunCreate, user
     )
 
     db.add(run)
+    db.flush()  # Assign run.id before creating dependent mismatch rows.
+
+    for tx_uuid in transaction_ids:
+        db.add(Mismatch(
+            transaction_id=tx_uuid,
+            reconciliation_run_id=run.id,
+        ))
+
     db.commit()
     db.refresh(run)
-    
-
-    for tx in encoded_data.get("unmatched_a", []) + encoded_data.get("unmatched_b", []):
-        try:
-            tx_id_str = tx["id"] if isinstance(tx, dict) else tx
-            tx_uuid = UUID(str(tx_id_str))
-            mismatch = Mismatch(
-                transaction_id=tx_uuid,
-                reconciliation_run_id=run.id,
-            )
-            db.add(mismatch)
-        except Exception as e:
-            print(f"Skipping invalid transaction: {tx} - Error: {e}")
-
-
-    db.commit()
 
     return run
 

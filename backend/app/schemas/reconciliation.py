@@ -56,6 +56,18 @@ class ReconciliationRunOut(BaseModel):
             datetime: lambda v: v.isoformat()
         }
 
+class SavedMismatchRead(BaseModel):
+    id: UUID4
+    transaction_id: UUID4
+    type: str
+    resolved: bool
+
+    class Config:
+        from_attributes = True
+
+class ReconciliationRunSaveResponse(ReconciliationRunOut):
+    mismatches: List[SavedMismatchRead] = []
+
 class ReconciliationMismatchOut(BaseModel):
     run_id: UUID4
     unmatched_source_transactions: List[Dict[str, Any]]

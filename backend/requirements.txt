@@ -1,4 +1,14 @@
 fastapi
 uvicorn
 sqlalchemy
-python-dotenv 
+python-dotenv
+PyJWT
+passlib
+bcrypt
+pydantic
+email-validator
+python-multipart
+psycopg2-binary
+alembic
+pytest
+httpx

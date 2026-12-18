@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuthContext } from "../context/useAuthContext";
 
 export default function Register() {
@@ -9,10 +10,14 @@ export default function Register() {
   const [role, setRole] = useState<'analyst' | 'manager' | 'auditor'>('analyst');
   
   const { register, isRegisterLoading } = useAuthContext();
+  const navigate = useNavigate();
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    register({ email, password, full_name: fullName, role });
+    register(
+      { email, password, full_name: fullName, role },
+      { onSuccess: () => navigate('/dashboard') }
+    );
   };
 
   return (

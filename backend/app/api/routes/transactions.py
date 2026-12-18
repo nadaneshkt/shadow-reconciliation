@@ -70,7 +70,10 @@ def extract_csv_headers(file: UploadFile) -> list:
     return headers
 
 @router.post("/map-columns")
-def map_columns(csv_file: UploadFile = File(...)):
+def map_columns(
+    csv_file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
     if not csv_file:
         raise HTTPException(status_code=400, detail="No file uploaded.")
     if not csv_file.filename.lower().endswith('.csv'):
@@ -165,16 +168,18 @@ def reconcile_transactions(
             # Date tolerance
             if abs((a.date - b.date).days) > date_tol:
                 continue
-            # Reference (partial/case-insensitive)
+            # Reference (partial/case-insensitive). Empty references must not match.
             ref_a = (a.reference or "")
             ref_b = (b.reference or "")
             if ignore_case:
                 ref_a = ref_a.lower()
                 ref_b = ref_b.lower()
-            if ref_a and ref_b and (ref_a in ref_b or ref_b in ref_a):
-                reason = f"amount±{amount_tol}, date±{date_tol}d, ref~"
-            elif ref_a == ref_b:
+            if not ref_a or not ref_b:
+                continue
+            if ref_a == ref_b:
                 reason = f"amount±{amount_tol}, date±{date_tol}d, ref=exact"
+            elif ref_a in ref_b or ref_b in ref_a:
+                reason = f"amount±{amount_tol}, date±{date_tol}d, ref~"
             else:
                 continue
             fuzzy_matches.append(FuzzyMatchGroup(pair=TransactionPair(a=TransactionRead.model_validate(a), b=TransactionRead.model_validate(b)), reason=reason))

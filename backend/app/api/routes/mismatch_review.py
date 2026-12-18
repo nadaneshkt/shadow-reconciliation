@@ -25,7 +25,10 @@ def create_review(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return create_review_entry(db, user_id=current_user.id, review_in=review_in)
+    try:
+        return create_review_entry(db, user_id=current_user.id, review_in=review_in)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
 
 
 @router.get("/", response_model=list[MismatchReviewRead])

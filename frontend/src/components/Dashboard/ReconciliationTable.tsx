@@ -1,16 +1,5 @@
 import { useEffect, useState } from "react";
 
-import CommentsPanel from "./CommentsPanel";
-
-interface Comment {
-  id: string;
-  transaction_id: string;
-  comment: string;
-  tag?: string | null;
-  resolved: boolean;
-  created_at: string;
-}
-
 interface Transaction {
   id: string;
   date: string;
@@ -18,7 +7,6 @@ interface Transaction {
   debit: number;
   credit: number;
   status: string;
-  comments: Comment[];
   source?: string;
 }
 
@@ -32,7 +20,6 @@ interface BackendTransaction {
   reference?: string;
   source?: string;
   status?: string;
-  comments?: Comment[];
 }
 
 interface ReconciliationTableProps {
@@ -57,7 +44,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
   const [minCredit, setMinCredit] = useState('');
   const [maxCredit, setMaxCredit] = useState('');
   const [source, setSource] = useState('');
-  const [withComments, setWithComments] = useState(false);
   // Add filter state for apply/reset
   const [appliedFilters, setAppliedFilters] = useState({
     startDate: '',
@@ -67,16 +53,12 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
     minCredit: '',
     maxCredit: '',
     source: '',
-    withComments: false,
   });
 
   // Pagination controls
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize] = useState(10);
   const [total, setTotal] = useState(0);
-
-  // Currently selected transaction for comments
-  const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null);
 
   // Get unique sources for source dropdown
   const uniqueSources = Array.from(new Set(transactions.map(t => t.source).filter(Boolean)));
@@ -149,7 +131,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
       minCredit,
       maxCredit,
       source,
-      withComments,
     });
   };
 
@@ -161,7 +142,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
     setMinCredit('');
     setMaxCredit('');
     setSource('');
-    setWithComments(false);
     setAppliedFilters({
       startDate: '',
       endDate: '',
@@ -170,7 +150,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
       minCredit: '',
       maxCredit: '',
       source: '',
-      withComments: false,
     });
   };
 
@@ -202,15 +181,12 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
     if (appliedFilters.source) {
       temp = temp.filter((item) => item.source === appliedFilters.source);
     }
-    if (appliedFilters.withComments) {
-      temp = temp.filter((item) => item.comments.length > 0);
-    }
     setFilteredTransactions(temp);
   }, [appliedFilters, transactions]);
 
   // Export functionality
   const exportToCSV = () => {
-    const headers = ['ID', 'Date', 'Description', 'Debit', 'Credit', 'Status', 'Comments Count'];
+    const headers = ['ID', 'Date', 'Description', 'Debit', 'Credit', 'Status'];
     const csvContent = [
       headers.join(','),
       ...filteredTransactions.map(t => [
@@ -219,8 +195,7 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
         `"${t.description}"`,
         t.debit || 0,
         t.credit || 0,
-        t.status,
-        t.comments?.length || 0
+        t.status
       ].join(','))
     ].join('\n');
 
@@ -248,82 +223,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
     document.body.removeChild(a);
   };
 
-  const exportToExcel = async () => {
-    try {
-      const response = await fetch('http://localhost:8000/api/transactions/export/excel', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          transactions: filteredTransactions.map(t => ({
-            id: t.id,
-            date: t.date,
-            description: t.description,
-            debit: t.debit || 0,
-            credit: t.credit || 0,
-            status: t.status,
-            comments_count: t.comments?.length || 0
-          }))
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to export to Excel');
-      }
-
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `transactions-${new Date().toISOString().split('T')[0]}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-    } catch (err) {
-      alert('Failed to export to Excel: ' + err);
-    }
-  };
-
-  // API Call to add a Comment
-  const handleAddComment = async (transactionId: string, commentText: string) => {
-    try {
-      const response = await fetch(
-        `http://localhost:8000/api/comments`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ 
-            transaction_id: transactionId,
-            comment: commentText 
-          })
-        },
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to add comment.");
-      }
-
-      const newComment = await response.json();
-
-      setTransactions((prev) =>
-        prev.map((item) =>
-          item.id === transactionId
-            ? { ...item, comments: [...item.comments, newComment] }
-            : item,
-        ),
-      );
-    } catch (err: unknown) {
-      console.error(err);
-      alert(err instanceof Error ? err.message : "An unknown error occurred.");
-    }
-  };
-
   if (loading) return <div>Loading transactions...</div>;
   if (error) return <div>Error fetching transactions: {error}</div>;
 
@@ -345,12 +244,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
               className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm"
             >
               Export JSON
-            </button>
-            <button
-              onClick={exportToExcel}
-              className="bg-purple-500 hover:bg-purple-600 text-white px-3 py-1 rounded text-sm"
-            >
-              Export Excel
             </button>
           </div>
         </div>
@@ -391,19 +284,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
                   <option key={src} value={src}>{src}</option>
                 ))}
               </select>
-            </div>
-            <div className="flex flex-col justify-end">
-              <label className="text-sm font-medium mb-1">&nbsp;</label>
-              <label className="flex items-center">
-                <input
-                  aria-label="With Comments"
-                  type="checkbox"
-                  checked={withComments}
-                  onChange={(e) => setWithComments(e.target.checked)}
-                  className="mr-2"
-                />
-                With Comments
-              </label>
             </div>
           </div>
           {/* Second row: Min/Max Debit, Min/Max Credit */}
@@ -486,8 +366,6 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
                 <th className="px-4 py-2 border-b text-right">Credit</th>
                 <th className="px-4 py-2 border-b text-left">Source</th>
                 <th className="px-4 py-2 border-b text-center">Status</th>
-                <th className="px-4 py-2 border-b text-center">Comments</th>
-                <th className="px-4 py-2 border-b text-center">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -508,43 +386,10 @@ function ReconciliationTable({ onTransactionsChange }: ReconciliationTableProps)
                       {item.status}
                     </span>
                   </td>
-                  <td className="px-4 py-2 border-b text-center">{(item.comments || []).length}</td>
-                  <td className="px-4 py-2 border-b text-center">
-                    <button
-                      aria-label="View Comments"
-                      onClick={() => setSelectedTransactionId(item.id)}
-                      className="bg-blue-500 text-white px-3 py-1 rounded text-sm hover:bg-blue-600 transition-colors">
-                      Comments
-                    </button>
-                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-      )}
-
-      {/* Comments panel modal*/}
-      {selectedTransactionId && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded-lg shadow-lg max-w-2xl w-full mx-4 max-h-[80vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-semibold">Comments</h2>
-              <button
-                aria-label="Close Comments"
-                onClick={() => setSelectedTransactionId(null)}
-                className="text-gray-500 hover:text-gray-700 text-xl">
-                ✕
-              </button>
-            </div>
-            <CommentsPanel
-              transactionId={selectedTransactionId}
-              comments={transactions.find((item) => item.id === selectedTransactionId)?.comments ?? []}
-              onAddComment={(transactionId, commentText) =>
-                handleAddComment(transactionId, commentText)
-              }
-            />
-          </div>
         </div>
       )}
 

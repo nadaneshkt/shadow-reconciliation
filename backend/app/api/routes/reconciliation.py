@@ -1,18 +1,28 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.auth.auth import get_current_user, get_db
 from app.models.user import User
-from app.schemas.reconciliation import ReconciliationResult, ReconciliationRunCreate, ReconciliationRunOut, ReconciliationMismatchOut
+from app.schemas.reconciliation import (
+    ReconciliationResult,
+    ReconciliationRunCreate,
+    ReconciliationRunOut,
+    ReconciliationRunSaveResponse,
+    ReconciliationMismatchOut,
+    SavedMismatchRead,
+)
+from app.models.mismatch import Mismatch
 from app.crud.transaction import get_transactions_filtered
 from app.crud.settings import get_matching_setting_by_user
 from app.utils.reconcile_engine import reconcile_transactions
 from app.crud import reconciliation as reconciliation_crud
-from typing import List
+from typing import List, Optional
 
 router = APIRouter(prefix="/reconcile", tags=["reconciliation"])
 
 @router.post("/preview", response_model=ReconciliationResult)
 def run_reconciliation(
+    source_a: Optional[str] = Body(None),
+    source_b: Optional[str] = Body(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -26,8 +36,13 @@ def run_reconciliation(
             "date_tolerance_days": 0,
             "ignore_case_in_reference": False
         })()
-    # Run reconciliation logic
-    result = reconcile_transactions(transactions, settings)
+    # Run reconciliation logic scoped to the selected sources
+    result = reconcile_transactions(
+        transactions,
+        settings,
+        source_a=source_a,
+        source_b=source_b,
+    )
     return result
 
 @router.post("/save", response_model=ReconciliationRunOut)
@@ -49,8 +64,10 @@ def get_reconciliation_history(
         db=db, user_id=current_user.id
     )
 
-@router.post("/", response_model=ReconciliationRunOut)
+@router.post("/", response_model=ReconciliationRunSaveResponse)
 def run_and_save_reconciliation(
+    source_a: Optional[str] = Body(None),
+    source_b: Optional[str] = Body(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -66,8 +83,13 @@ def run_and_save_reconciliation(
             "ignore_case_in_reference": False
         })()
 
-    # Step 2: Run reconciliation engine
-    result = reconcile_transactions(transactions, settings)
+    # Step 2: Run reconciliation engine scoped to the selected sources
+    result = reconcile_transactions(
+        transactions,
+        settings,
+        source_a=source_a,
+        source_b=source_b,
+    )
 
     def to_dict_list(objs):
         return [obj.dict() if hasattr(obj, "dict") else obj for obj in objs]
@@ -87,5 +109,14 @@ def run_and_save_reconciliation(
         db=db, run_data=run_data, user_id=current_user.id
     )
 
-    return saved_run
+    saved_mismatches = (
+        db.query(Mismatch)
+        .filter(Mismatch.reconciliation_run_id == saved_run.id)
+        .all()
+    )
+
+    return ReconciliationRunSaveResponse(
+        **ReconciliationRunOut.model_validate(saved_run).model_dump(),
+        mismatches=[SavedMismatchRead.model_validate(m) for m in saved_mismatches],
+    )
 

@@ -1,0 +1,12 @@
+# Environment files (never commit secrets)
+.env
+backend/.env
+
+# Python
+*.pyc
+__pycache__/
+.pytest_cache/
+
+# Node / frontend build artifacts
+node_modules/
+dist/

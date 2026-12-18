@@ -6,6 +6,7 @@ from uuid import UUID
 
 from app.auth.auth import get_current_user, get_db
 from app.models.user import User
+from app.models.transaction import Transaction
 from app.schemas.mismatch_review import (
     MismatchReviewCreate,
     MismatchReviewRead,
@@ -28,7 +29,10 @@ def create_comment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return create_review_entry(db, user_id=current_user.id, review_in=review_in)
+    try:
+        return create_review_entry(db, user_id=current_user.id, review_in=review_in)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
 
 
 @router.get("/transaction/{transaction_id}", response_model=list[MismatchReviewRead])
@@ -37,7 +41,14 @@ def get_comments_by_transaction(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return get_reviews_by_transaction(db, transaction_id)
+    owned_transaction = (
+        db.query(Transaction)
+        .filter(Transaction.id == transaction_id, Transaction.user_id == current_user.id)
+        .first()
+    )
+    if owned_transaction is None:
+        raise HTTPException(status_code=404, detail="Transaction not found.")
+    return get_reviews_by_transaction(db, transaction_id, user_id=current_user.id)
 
 
 @router.patch("/{comment_id}", response_model=MismatchReviewRead)
