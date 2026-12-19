@@ -18,13 +18,21 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const requestUrl: string = error.config?.url ?? "";
+    // A 401 from the login endpoint means bad credentials, not an expired
+    // session. Let the caller handle it without reloading the page (which
+    // would wipe the login error message from React state).
+    const isLoginRequest = requestUrl === "/login" || requestUrl.endsWith("/login");
+
+    if (error.response?.status === 401 && !isLoginRequest) {
       localStorage.removeItem("token");
 
-      // Redirect to login
-      window.location.href = "/login";
+      // Redirect to login without reloading if already there
+      if (window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
 
-      console.warn("Session expire, please login again.");
+      console.warn("Session expired, please login again.");
     }
     return Promise.reject(error);
   }

@@ -1,5 +1,7 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { useDropzone } from 'react-dropzone';
+
+const API_BASE = "http://localhost:8000";
 
 interface ColumnMapping {
   date: string | null;
@@ -12,6 +14,15 @@ interface ColumnMapping {
 
 interface PreviewRow {
   [key: string]: string;
+}
+
+interface MappingTemplate {
+  id: string;
+  name: string;
+  source_key: string;
+  column_map: ColumnMapping;
+  created_at: string;
+  updated_at: string;
 }
 
 interface CSVUploadModalProps {
@@ -37,6 +48,38 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
   const [previewData, setPreviewData] = useState<PreviewRow[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  
+  // Template state
+  const [templates, setTemplates] = useState<MappingTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [saveAsTemplate, setSaveAsTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
+
+  const fetchTemplates = useCallback(async () => {
+    setIsLoadingTemplates(true);
+    try {
+      const response = await fetch(`${API_BASE}/api/mapping-templates/`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+        },
+      });
+      if (response.ok) {
+        const data = await response.json();
+        setTemplates(data);
+      }
+    } catch (err) {
+      console.warn('Failed to fetch mapping templates:', err);
+    } finally {
+      setIsLoadingTemplates(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (step === 'mapping' && templates.length === 0) {
+      fetchTemplates();
+    }
+  }, [step, templates.length, fetchTemplates]);
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     const file = acceptedFiles[0];
@@ -51,6 +94,16 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
         const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
         setHeaders(headers);
         setStep('mapping');
+        // Reset template selection when new file is uploaded
+        setSelectedTemplateId('');
+        setMapping({
+          date: null,
+          amount: null,
+          currency: null,
+          description: null,
+          type: null,
+          reference: null
+        });
       };
       reader.readAsText(file);
     } else {
@@ -73,6 +126,22 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
     }));
   };
 
+  const handleTemplateSelect = (templateId: string) => {
+    if (!templateId) {
+      setSelectedTemplateId('');
+      return;
+    }
+    const template = templates.find(t => t.id === templateId);
+    if (template) {
+      setSelectedTemplateId(templateId);
+      setMapping(template.column_map);
+      // Auto-fill source if not set
+      if (!source) {
+        setSource(template.source_key);
+      }
+    }
+  };
+
   const handlePreview = async () => {
     if (!file) return;
     
@@ -84,7 +153,7 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
       const formData = new FormData();
       formData.append('csv_file', file);
       
-      const mapResponse = await fetch('http://localhost:8000/transactions/map-columns', {
+      const mapResponse = await fetch(`${API_BASE}/transactions/map-columns`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${localStorage.getItem('token')}`
@@ -113,6 +182,10 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
         setAllRows(rows);
         setPreviewData(rows.slice(0, 5)); // Show first 5 rows in preview
         setStep('preview');
+        // Suggest template name based on source
+        if (!templateName && source) {
+          setTemplateName(`${source} Template`);
+        }
       };
       reader.readAsText(file);
     } catch (err) {
@@ -140,6 +213,32 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
     } catch {
       console.warn('Could not parse date:', dateStr);
       return dateStr; // Return original if parsing fails
+    }
+  };
+
+  const saveTemplate = async () => {
+    if (!saveAsTemplate || !templateName.trim()) return;
+    
+    try {
+      const response = await fetch(`${API_BASE}/api/mapping-templates/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+        },
+        body: JSON.stringify({
+          name: templateName.trim(),
+          source_key: source.trim() || 'unknown',
+          column_map: mapping,
+        }),
+      });
+      if (!response.ok) {
+        console.warn('Failed to save mapping template');
+      } else {
+        fetchTemplates(); // Refresh template list
+      }
+    } catch (err) {
+      console.warn('Failed to save mapping template:', err);
     }
   };
 
@@ -245,7 +344,7 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
       formData.append('source', source.trim());
 
       console.log('Sending request to backend...');
-      const response = await fetch('http://localhost:8000/transactions/upload-csv', {
+      const response = await fetch(`${API_BASE}/transactions/upload-csv`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`
@@ -264,6 +363,9 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
 
       const result = await response.json();
       console.log('Upload successful:', result);
+
+      // Save template if requested
+      await saveTemplate();
 
       console.log('Calling onUploadSuccess...');
       onUploadSuccess();
@@ -294,6 +396,9 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
     setAllRows([]);
     setPreviewData([]);
     setError(null);
+    setSelectedTemplateId('');
+    setSaveAsTemplate(false);
+    setTemplateName('');
   };
 
   if (!isOpen) return null;
@@ -366,6 +471,30 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
               Map your CSV columns to our transaction fields. Required fields are marked with *.
             </p>
             
+            {/* Load Saved Template */}
+            {templates.length > 0 && (
+              <div className="mb-4 p-4 bg-gray-50 rounded-lg">
+                <label htmlFor="template-select" className="block text-sm font-medium text-gray-700 mb-2">
+                  Load Saved Template
+                </label>
+                <select
+                  id="template-select"
+                  value={selectedTemplateId}
+                  onChange={(e) => handleTemplateSelect(e.target.value)}
+                  className="w-full p-2 border border-gray-300 rounded-md"
+                  disabled={isLoadingTemplates}
+                >
+                  <option value="">-- Select a saved template --</option>
+                  {templates.map(template => (
+                    <option key={template.id} value={template.id}>
+                      {template.name} ({template.source_key})
+                    </option>
+                  ))}
+                </select>
+                {isLoadingTemplates && <p className="text-xs text-gray-500 mt-1">Loading templates...</p>}
+              </div>
+            )}
+
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -533,6 +662,34 @@ export default function CSVUploadModal({ isOpen, onClose, onUploadSuccess }: CSV
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            {/* Save as Template */}
+            <div className="mt-4 p-4 bg-gray-50 rounded-lg">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={saveAsTemplate}
+                  onChange={(e) => setSaveAsTemplate(e.target.checked)}
+                  className="rounded border-gray-300 text-blue-500 focus:ring-blue-500"
+                />
+                <span className="text-sm font-medium text-gray-700">Save this mapping as a template</span>
+              </label>
+              {saveAsTemplate && (
+                <div className="mt-3">
+                  <label htmlFor="template-name-input" className="block text-sm font-medium text-gray-700 mb-1">
+                    Template Name *
+                  </label>
+                  <input
+                    id="template-name-input"
+                    type="text"
+                    value={templateName}
+                    onChange={(e) => setTemplateName(e.target.value)}
+                    placeholder="e.g., Razorpay Settlement, Amazon Seller Report"
+                    className="w-full p-2 border border-gray-300 rounded-md"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end space-x-3 mt-6">

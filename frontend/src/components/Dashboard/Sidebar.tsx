@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { Home, List, RefreshCw, Zap, BarChart2, Settings, Upload, LogOut } from "lucide-react";
+import { Home, List, RefreshCw, Zap, BarChart2, Settings, Upload, LogOut, History } from "lucide-react";
 import { useAuthContext } from "../../context/useAuthContext";
 
 interface SidebarProps {
@@ -15,6 +15,7 @@ const navItems = [
   { id: "reconciliation", icon: <RefreshCw size={18} />, label: "Reconciliation" },
   { id: "smart-match", icon: <Zap size={18} />, label: "Smart Match" },
   { id: "analytics", icon: <BarChart2 size={18} />, label: "Analytics" },
+  { id: "audit", icon: <History size={18} />, label: "Audit Log" },
   { id: "settings", icon: <Settings size={18} />, label: "Settings" },
 ];
 

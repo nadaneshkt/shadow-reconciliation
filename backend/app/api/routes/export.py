@@ -4,12 +4,13 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from app.auth.auth import get_current_user, get_db
 from app.models.user import User
-from app.crud.transaction import get_transactions_by_ids, get_transactions_by_source
+from app.crud.transaction import get_transactions_by_ids, get_transactions_by_source, get_transactions_filtered
 from app.crud.mismatch_review import get_reviews_by_user
+from app.crud.settings import get_matching_setting_by_user
 from app.schemas.transaction import TransactionRead
 from app.schemas.mismatch_review import MismatchReviewRead
 from app.utils.export import generate_reconciliation_csv
-from collections import defaultdict
+from app.utils.reconcile_engine import reconcile_transactions
 import io
 
 router = APIRouter(prefix="/export", tags=["export"])
@@ -43,35 +44,39 @@ def export_reconciliation(
     else:
         raise HTTPException(status_code=400, detail="Must provide transaction_ids_b or source_b")
 
-    def txn_key(txn):
-        return (txn.amount, txn.date, (txn.reference or ""))
+    # Combine transactions and run full reconciliation engine
+    all_txns = list(txns_a) + list(txns_b)
+    settings = get_matching_setting_by_user(db, user_id=current_user.id)
+    if not settings:
+        from types import SimpleNamespace
+        settings = SimpleNamespace(
+            amount_tolerance=0.0,
+            date_tolerance_days=0,
+            ignore_case_in_reference=False
+        )
 
-    def find_duplicates(txns):
-        seen = defaultdict(list)
-        for t in txns:
-            seen[txn_key(t)].append(t)
-        return [TransactionRead.model_validate(t).dict() for group in seen.values() if len(group) > 1 for t in group]
+    result = reconcile_transactions(
+        [TransactionRead.model_validate(t) for t in all_txns],
+        settings,
+        source_a=source_a,
+        source_b=source_b,
+    )
 
-    duplicates_a = find_duplicates(txns_a)
-    duplicates_b = find_duplicates(txns_b)
+    # Convert to export format
+    matched = [{"a": pair.a.dict(), "b": pair.b.dict()} for pair in result.exact_matches]
+    # Add fuzzy matches to matched
+    matched.extend([{"a": group.pair.a.dict(), "b": group.pair.b.dict()} for group in result.fuzzy_matches])
 
-    b_lookup = {txn_key(t): t for t in txns_b}
-    matched = []
-    unmatched_a = []
-    matched_keys = set()
-    for t in txns_a:
-        key = txn_key(t)
-        if key in b_lookup:
-            matched.append({"a": TransactionRead.model_validate(t).dict(), "b": TransactionRead.model_validate(b_lookup[key]).dict()})
-            matched_keys.add(key)
-        else:
-            unmatched_a.append(TransactionRead.model_validate(t).dict())
-    unmatched_b = [TransactionRead.model_validate(t).dict() for t in txns_b if txn_key(t) not in matched_keys]
+    unmatched_a = [t.dict() for t in result.unmatched_a]
+    unmatched_b = [t.dict() for t in result.unmatched_b]
+    duplicates_a = [t.dict() for t in result.duplicates_a]
+    duplicates_b = [t.dict() for t in result.duplicates_b]
+    batch_matches = [bm.dict() for bm in result.batch_matches]
 
     # Fetch reviews
     reviews = [MismatchReviewRead.model_validate(r).dict() for r in get_reviews_by_user(db, user_id=current_user.id)]
 
-    if not (matched or unmatched_a or unmatched_b or duplicates_a or duplicates_b or reviews):
+    if not (matched or unmatched_a or unmatched_b or duplicates_a or duplicates_b or batch_matches or reviews):
         raise HTTPException(status_code=404, detail="No reconciliation results to export.")
 
     if format == "json":
@@ -81,6 +86,7 @@ def export_reconciliation(
             "unmatched_b": unmatched_b,
             "duplicates_a": duplicates_a,
             "duplicates_b": duplicates_b,
+            "batch_matches": batch_matches,
             "reviews": reviews
         })
     else:

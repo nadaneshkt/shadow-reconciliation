@@ -50,4 +50,27 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     user = get_user_by_email(db, email=email)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
-    return user 
+    return user
+
+
+def require_roles(*allowed_roles: str):
+    """Dependency factory that only allows the listed roles.
+
+    Usage: ``current_user: User = Depends(require_roles("analyst", "manager"))``
+    """
+    allowed = {
+        role.value if hasattr(role, "value") else str(role)
+        for role in allowed_roles
+    }
+
+    def role_checker(current_user: User = Depends(get_current_user)) -> User:
+        user_role = getattr(current_user.role, "value", current_user.role)
+        if user_role not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions for this action.",
+            )
+        return current_user
+
+    return role_checker
+ 

@@ -11,6 +11,7 @@ import SmartMatchPanel from "../components/Dashboard/SmartMatchPanel";
 import EnhancedAnalytics from "../components/Dashboard/EnhancedAnalytics";
 import Sidebar from "../components/Dashboard/Sidebar";
 import CommentsPanel from "../components/Dashboard/CommentsPanel";
+import AuditLogPanel from "../components/Dashboard/AuditLogPanel";
 
 interface Comment {
   id: string;
@@ -43,9 +44,20 @@ interface FuzzyMatchGroup {
   reason: string;
 }
 
+interface BatchMatch {
+  batch_transaction: TransactionRead;
+  component_transactions: TransactionRead[];
+  gross_amount: number;
+  estimated_deductions: number;
+  deduction_pct: number;
+  variance: number;
+  match_reason: string;
+}
+
 interface ReconciliationResult {
   exact_matches: TransactionPair[];
   fuzzy_matches: FuzzyMatchGroup[];
+  batch_matches: BatchMatch[];
   unmatched_a: TransactionRead[];
   unmatched_b: TransactionRead[];
   duplicates_a: TransactionRead[];
@@ -88,7 +100,7 @@ function Dashboard() {
   // Transactions state to track data from table
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isCSVModalOpen, setIsCSVModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'transactions' | 'reconciliation' | 'smart-match' | 'analytics' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'transactions' | 'reconciliation' | 'smart-match' | 'analytics' | 'audit' | 'settings'>('overview');
 
   // Add state for source selection
   const [sourceA, setSourceA] = useState<string>('');
@@ -113,6 +125,7 @@ function Dashboard() {
   const resultTabs = useMemo(() => [
     { id: 'exact', label: 'Exact Matches', key: 'exact_matches' },
     { id: 'fuzzy', label: 'Fuzzy Matches', key: 'fuzzy_matches' },
+    { id: 'batch', label: 'Batch (1:Many)', key: 'batch_matches' },
     { id: 'unmatched_a', label: 'Unmatched A', key: 'unmatched_a' },
     { id: 'unmatched_b', label: 'Unmatched B', key: 'unmatched_b' },
     { id: 'duplicates_a', label: 'Duplicates A', key: 'duplicates_a' },
@@ -670,6 +683,77 @@ function Dashboard() {
         </div>
       );
     }
+    if (tabId === 'batch') {
+      const batchMatches = reconResult.batch_matches || [];
+      if (!batchMatches.length) return <div className="text-center text-gray-500 py-8">No 1:many batch matches found</div>;
+      return (
+        <div className="space-y-6">
+          {batchMatches.map((batch, idx) => (
+            <div key={idx} className="border border-gray-300 rounded-lg overflow-hidden">
+              <div className="bg-gray-100 px-4 py-3 border-b">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <div className="flex items-center gap-4">
+                    <span className="font-semibold text-gray-900">Batch Match #{idx + 1}</span>
+                    <span className="px-2 py-1 rounded bg-blue-100 text-blue-800 text-xs font-medium">
+                      {batch.match_reason}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-4 text-sm text-gray-700">
+                    <span><span className="font-medium">Gross Sum:</span> {batch.gross_amount.toFixed(2)} {batch.component_transactions[0]?.currency || ''}</span>
+                    <span><span className="font-medium">Est. Deductions:</span> {batch.estimated_deductions.toFixed(2)} ({batch.deduction_pct.toFixed(2)}%)</span>
+                    <span><span className="font-medium">Variance:</span> {batch.variance.toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="p-4">
+                <div className="mb-4">
+                  <h4 className="font-medium text-gray-900 mb-2">Bank / Payout Transaction (Source B)</h4>
+                  <div className="bg-white border rounded p-3">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                      <div><span className="text-gray-500">ID:</span> {batch.batch_transaction.id}</div>
+                      <div><span className="text-gray-500">Date:</span> {new Date(batch.batch_transaction.date).toLocaleDateString()}</div>
+                      <div><span className="text-gray-500">Amount:</span> {batch.batch_transaction.amount}</div>
+                      <div><span className="text-gray-500">Reference:</span> {batch.batch_transaction.reference || '—'}</div>
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <h4 className="font-medium text-gray-900 mb-2">Component Orders / Invoices (Source A) — {batch.component_transactions.length} items</h4>
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full border border-gray-300">
+                      <thead>
+                        <tr className="bg-gray-50">
+                          <th className="px-2 py-1 border-b">ID</th>
+                          <th className="px-2 py-1 border-b">Date</th>
+                          <th className="px-2 py-1 border-b">Description</th>
+                          <th className="px-2 py-1 border-b">Amount</th>
+                          <th className="px-2 py-1 border-b">Currency</th>
+                          <th className="px-2 py-1 border-b">Source</th>
+                          <th className="px-2 py-1 border-b">Reference</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {batch.component_transactions.map((t, i) => (
+                          <tr key={i} className="hover:bg-gray-50">
+                            <td className="px-2 py-1 border-b">{t.id}</td>
+                            <td className="px-2 py-1 border-b">{new Date(t.date).toLocaleDateString()}</td>
+                            <td className="px-2 py-1 border-b">{t.description}</td>
+                            <td className="px-2 py-1 border-b">{t.amount}</td>
+                            <td className="px-2 py-1 border-b">{t.currency}</td>
+                            <td className="px-2 py-1 border-b">{t.source}</td>
+                            <td className="px-2 py-1 border-b">{t.reference || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
     return null;
   }
 
@@ -1041,6 +1125,9 @@ function Dashboard() {
             <EnhancedAnalytics transactions={transactions} />
           </div>
         );
+
+      case 'audit':
+        return <AuditLogPanel />;
 
       case 'settings':
         return (

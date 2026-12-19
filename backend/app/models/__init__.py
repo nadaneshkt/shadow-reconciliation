@@ -6,3 +6,5 @@ from .mismatch import Mismatch
 from .mismatch_review import MismatchReview
 from .matching_setting import MatchingSetting
 from .annotation import Annotation
+from .audit_log import AuditLog
+from .mapping_template import MappingTemplate

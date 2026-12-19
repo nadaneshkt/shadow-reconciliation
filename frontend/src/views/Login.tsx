@@ -8,7 +8,7 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   
-  const { login, isLoginLoading, loginError } = useAuthContext();
+  const { login, isLoginLoading, loginError, clearLoginError } = useAuthContext();
 
   const navigate = useNavigate();
 
@@ -32,7 +32,7 @@ export default function Login() {
         <h1 className="text-2xl font-semibold">Login</h1>
 
         {loginError && (
-          <div className="text-red-500 text-sm mb-2">{loginError}</div>
+          <div role="alert" className="text-red-500 text-sm mb-2">{loginError}</div>
         )}
 
         <input
@@ -43,7 +43,10 @@ export default function Login() {
           disabled={isLoginLoading}
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (loginError) clearLoginError();
+          }}
           placeholder="Enter your email"
           autoComplete="email"
           required
@@ -57,7 +60,10 @@ export default function Login() {
           disabled={isLoginLoading}
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (loginError) clearLoginError();
+          }}
           placeholder="Enter your password"
           autoComplete="current-password"
           required

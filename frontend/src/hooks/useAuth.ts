@@ -23,6 +23,10 @@ export function useAuth() {
   // Mutation for logging in
   const loginMutation = useMutation<AuthResponse, Error, Credentials>({
     mutationFn: (credentials) => login(credentials.email, credentials.password),
+    onMutate() {
+      // Submitting again clears the previous error until this attempt settles.
+      setLoginError(null);
+    },
     onSuccess(data) {
       localStorage.setItem("token", data.access_token);
       setLoginError(null);
@@ -56,6 +60,10 @@ export function useAuth() {
     queryClient.removeQueries({ queryKey: ['currentUserProfile'] });
   }
 
+  function clearLoginError() {
+    setLoginError(null);
+  }
+
   return {
     isAuthenticated: !!token,
     user,
@@ -66,6 +74,7 @@ export function useAuth() {
     isLoginLoading: loginMutation.isPending,
     isRegisterLoading: registerMutation.isPending,
     loginError,
+    clearLoginError,
   };
 }
 

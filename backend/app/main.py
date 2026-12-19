@@ -15,6 +15,8 @@ from app.api.routes import mismatch_review
 from app.api.routes import smart_match
 from app.api.routes import annotation 
 from app.api.routes import comments
+from app.api.routes import audit
+from app.api.routes import mapping_templates
 
 
 load_dotenv()  # Load environment variables from .env
@@ -58,6 +60,8 @@ app.include_router(mismatch_review.router)
 app.include_router(smart_match.router)
 app.include_router(annotation.router)
 app.include_router(comments.router)
+app.include_router(audit.router)
+app.include_router(mapping_templates.router)
 
 @app.get("/")
 def read_root():

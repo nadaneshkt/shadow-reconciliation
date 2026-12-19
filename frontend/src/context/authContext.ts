@@ -12,6 +12,7 @@ export interface AuthContextType {
   isLoginLoading: boolean;
   isRegisterLoading: boolean;
   loginError: string | null;
+  clearLoginError: () => void;
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null); 

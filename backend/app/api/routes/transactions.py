@@ -12,15 +12,16 @@ from app.models.user import User
 from app.models.matching_setting import MatchingSetting
 
 from app.crud.transaction import create_transactions_bulk, get_transactions_filtered, get_transactions_by_ids, get_transactions_by_source, delete_all_transactions_for_user
-from app.auth.auth import get_current_user, get_db
+from app.auth.auth import get_current_user, get_db, require_roles
 from app.crud.settings import get_matching_setting_by_user
+from app.crud.audit import log_action
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
 @router.post("/upload", response_model=List[Transaction], status_code=status.HTTP_201_CREATED)
 def upload_transactions(
     transactions: List[TransactionCreate],
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("analyst", "manager")),
     db: Session = Depends(get_db)
 ):
     if not transactions:
@@ -202,7 +203,7 @@ def reconcile_transactions(
 def upload_transactions_csv(
     file: UploadFile = File(...),
     source: str = Form(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("analyst", "manager")),
     db: Session = Depends(get_db)
 ):
     # Read file content with encoding fallback
@@ -242,11 +243,18 @@ def upload_transactions_csv(
     if not transactions:
         raise HTTPException(status_code=400, detail="No valid transactions found in file.")
     created = create_transactions_bulk(db, transactions, user_id=current_user.id)
+    log_action(
+        db,
+        current_user.id,
+        "transaction.upload",
+        "transaction",
+        details={"source": source, "row_count": len(created)},
+    )
     return [TransactionRead.model_validate(t) for t in created]
 
 @router.delete("/", status_code=status.HTTP_204_NO_CONTENT)
 def delete_all_transactions(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("analyst", "manager")),
     db: Session = Depends(get_db)
 ):
     deleted = delete_all_transactions_for_user(db, current_user.id)

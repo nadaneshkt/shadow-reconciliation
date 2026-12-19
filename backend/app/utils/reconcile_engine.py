@@ -1,6 +1,6 @@
 from typing import List, Any, Optional
 from app.schemas.transaction import TransactionRead
-from app.schemas.reconciliation import ReconciliationResult, TransactionPair, FuzzyMatchGroup
+from app.schemas.reconciliation import ReconciliationResult, TransactionPair, FuzzyMatchGroup, BatchMatch
 from collections import defaultdict
 
 def reconcile_transactions(
@@ -136,12 +136,108 @@ def reconcile_transactions(
     unmatched_a_final = [TransactionRead.model_validate(t) for t in unmatched_a]
     unmatched_b_final = [TransactionRead.model_validate(t) for t in unmatched_b if t.id not in used_b_ids]
 
-    # === Step 7: Return result ===
+    # === Step 7: Batch (1:Many) Matching ===
+    batch_matches: List[BatchMatch] = []
+
+    # Pass A: Reference / Settlement ID Grouping
+    # Group unmatched_a by non-empty reference
+    ref_groups: Dict[str, List[TransactionRead]] = defaultdict(list)
+    for a in unmatched_a_final:
+        ref = a.reference or ""
+        if ignore_case:
+            ref = ref.lower()
+        if ref.strip():
+            ref_groups[ref].append(a)
+
+    used_a_ids: set = set()
+    used_b_ids_batch: set = set()
+
+    for ref, group in ref_groups.items():
+        if len(group) < 2:
+            continue
+        gross_amount = sum(t.amount for t in group)
+        # Find matching unmatched_b with same reference
+        for b in unmatched_b_final:
+            if b.id in used_b_ids_batch:
+                continue
+            b_ref = b.reference or ""
+            if ignore_case:
+                b_ref = b_ref.lower()
+            if b_ref != ref:
+                continue
+            # Check date tolerance
+            # Use the first component's date as representative, or check if any component is within date_tol
+            date_ok = any(abs((t.date - b.date).days) <= date_tol for t in group)
+            if not date_ok:
+                continue
+            # Check amount: sum of components vs batch amount with 5% fee cap
+            max_fee_tolerance = max(amount_tol, round(gross_amount * 0.05, 2))
+            if abs(gross_amount - b.amount) <= max_fee_tolerance:
+                estimated_deductions = gross_amount - b.amount
+                deduction_pct = (abs(estimated_deductions) / gross_amount * 100) if gross_amount != 0 else 0.0
+                variance = round(gross_amount - b.amount, 2)
+                batch_matches.append(BatchMatch(
+                    batch_transaction=TransactionRead.model_validate(b),
+                    component_transactions=[TransactionRead.model_validate(t) for t in group],
+                    gross_amount=round(gross_amount, 2),
+                    estimated_deductions=round(estimated_deductions, 2),
+                    deduction_pct=round(deduction_pct, 2),
+                    variance=variance,
+                    match_reason="1:many batch within reference group"
+                ))
+                used_a_ids.update(t.id for t in group)
+                used_b_ids_batch.add(b.id)
+                break  # Only match first qualifying b per reference group
+
+    # Remove used from unmatched lists
+    unmatched_a_final = [t for t in unmatched_a_final if t.id not in used_a_ids]
+    unmatched_b_final = [t for t in unmatched_b_final if t.id not in used_b_ids_batch]
+
+    # Pass B: Exact Sum within Date Window
+    # Group remaining unmatched_a by exact date
+    date_groups: Dict[Any, List[TransactionRead]] = defaultdict(list)
+    for a in unmatched_a_final:
+        date_groups[a.date].append(a)
+
+    for b in unmatched_b_final:
+        if b.id in used_b_ids_batch:
+            continue
+        # Check all date groups within date_tol
+        for grp_date, group in date_groups.items():
+            if len(group) < 2:
+                continue
+            if abs((grp_date - b.date).days) > date_tol:
+                continue
+            gross_amount = sum(t.amount for t in group)
+            if abs(gross_amount - b.amount) <= amount_tol:
+                estimated_deductions = gross_amount - b.amount
+                deduction_pct = (abs(estimated_deductions) / gross_amount * 100) if gross_amount != 0 else 0.0
+                variance = round(gross_amount - b.amount, 2)
+                batch_matches.append(BatchMatch(
+                    batch_transaction=TransactionRead.model_validate(b),
+                    component_transactions=[TransactionRead.model_validate(t) for t in group],
+                    gross_amount=round(gross_amount, 2),
+                    estimated_deductions=round(estimated_deductions, 2),
+                    deduction_pct=round(deduction_pct, 2),
+                    variance=variance,
+                    match_reason="1:many date-window batch + fee tolerance"
+                ))
+                used_a_ids.update(t.id for t in group)
+                used_b_ids_batch.add(b.id)
+                break
+
+    # Final unmatched after batch matching
+    unmatched_a_final = [t for t in unmatched_a_final if t.id not in used_a_ids]
+    unmatched_b_final = [t for t in unmatched_b_final if t.id not in used_b_ids_batch]
+
+    # === Step 8: Return result ===
     return ReconciliationResult(
         exact_matches=exact_matches,
         fuzzy_matches=fuzzy_matches,
+        batch_matches=batch_matches,
         unmatched_a=unmatched_a_final,
         unmatched_b=unmatched_b_final,
         duplicates_a=duplicates_a,
-        duplicates_b=duplicates_b
+        duplicates_b=duplicates_b,
+        settings_used=getattr(settings, '__dict__', {})
     )

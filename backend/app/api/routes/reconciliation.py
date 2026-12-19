@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.auth.auth import get_current_user, get_db
+from app.auth.auth import get_current_user, get_db, require_roles
 from app.models.user import User
+from app.crud.audit import log_action
 from app.schemas.reconciliation import (
     ReconciliationResult,
     ReconciliationRunCreate,
@@ -49,7 +50,7 @@ def run_reconciliation(
 def save_reconciliation_run(
     run_data: ReconciliationRunCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles("analyst", "manager"))
 ):
     return reconciliation_crud.save_reconciliation_run(
         db=db, run_data=run_data, user_id=current_user.id
@@ -69,7 +70,7 @@ def run_and_save_reconciliation(
     source_a: Optional[str] = Body(None),
     source_b: Optional[str] = Body(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(require_roles("analyst", "manager"))
 ):
     # Step 1: Fetch transactions and settings
     transactions = get_transactions_filtered(db, user_id=current_user.id)
@@ -98,11 +99,15 @@ def run_and_save_reconciliation(
     run_data = ReconciliationRunCreate(
         exact_matches=result.exact_matches,
         fuzzy_matches=result.fuzzy_matches,
+        batch_matches=result.batch_matches,
         unmatched_a=to_dict_list(result.unmatched_a),
         unmatched_b=to_dict_list(result.unmatched_b),
         duplicates_a=to_dict_list(result.duplicates_a),
         duplicates_b=to_dict_list(result.duplicates_b),
-        settings_used=result.settings_used,
+        settings_used={
+            **result.settings_used,
+            "batch_matches": to_dict_list(result.batch_matches),
+        },
     )
 
     saved_run = reconciliation_crud.save_reconciliation_run(
@@ -115,8 +120,23 @@ def run_and_save_reconciliation(
         .all()
     )
 
-    return ReconciliationRunSaveResponse(
+    response = ReconciliationRunSaveResponse(
         **ReconciliationRunOut.model_validate(saved_run).model_dump(),
         mismatches=[SavedMismatchRead.model_validate(m) for m in saved_mismatches],
     )
+
+    log_action(
+        db,
+        current_user.id,
+        "reconciliation.run",
+        "reconciliation_run",
+        entity_id=str(saved_run.id),
+        details={
+            "source_a": source_a,
+            "source_b": source_b,
+            "mismatch_count": len(saved_mismatches),
+        },
+    )
+
+    return response
 

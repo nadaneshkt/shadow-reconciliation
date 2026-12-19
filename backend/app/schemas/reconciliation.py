@@ -14,9 +14,22 @@ class FuzzyMatchGroup(BaseModel):
     pair: TransactionPair
     reason: str
 
+class BatchMatch(BaseModel):
+    batch_transaction: TransactionRead
+    component_transactions: List[TransactionRead]
+    gross_amount: float
+    estimated_deductions: float
+    deduction_pct: float
+    variance: float
+    match_reason: str
+
+    class Config:
+        from_attributes = True
+
 class ReconciliationResult(BaseModel):
     exact_matches: List[TransactionPair]
     fuzzy_matches: List[FuzzyMatchGroup]
+    batch_matches: List[BatchMatch] = []
     unmatched_a: List[TransactionRead]
     unmatched_b: List[TransactionRead]
     duplicates_a: List[TransactionRead]
@@ -29,6 +42,7 @@ class ReconciliationResult(BaseModel):
 class ReconciliationRunCreate(BaseModel):
     exact_matches: List[TransactionPair]
     fuzzy_matches: List[FuzzyMatchGroup]
+    batch_matches: List[BatchMatch] = []
     unmatched_a: List[Dict[str, Any]]
     unmatched_b: List[Dict[str, Any]]
     duplicates_a: List[Dict[str, Any]]

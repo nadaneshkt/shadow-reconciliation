@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 
-from app.auth.auth import get_current_user, get_db
+from app.auth.auth import get_current_user, get_db, require_roles
 from app.models.user import User
 from app.models.transaction import Transaction
+from app.crud.audit import log_action
 from app.schemas.mismatch_review import (
     MismatchReviewCreate,
     MismatchReviewRead,
@@ -27,12 +28,24 @@ router = APIRouter(prefix="/api/comments", tags=["comments"])
 def create_comment(
     review_in: MismatchReviewCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("analyst", "manager")),
 ):
     try:
-        return create_review_entry(db, user_id=current_user.id, review_in=review_in)
+        review = create_review_entry(db, user_id=current_user.id, review_in=review_in)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
+    log_action(
+        db,
+        current_user.id,
+        "comment.add",
+        "comment",
+        entity_id=str(review.id),
+        details={
+            "mismatch_id": str(review_in.mismatch_id),
+            "transaction_id": str(review_in.transaction_id),
+        },
+    )
+    return review
 
 
 @router.get("/transaction/{transaction_id}", response_model=list[MismatchReviewRead])
