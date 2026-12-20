@@ -1,0 +1,6 @@
+date,amount,currency,type,description,reference
+2025-01-16,9764.00,INR,credit,Razorpay Settlement,SETL_1001
+2025-01-21,4499.50,INR,credit,Bank Credit,ORDER_2001
+2025-01-26,1250.00,INR,credit,Customer Payment,INV_201
+2025-01-29,5498.00,INR,credit,Bank Credit,ORD_3001
+2025-02-01,5000.00,INR,credit,Misc Deposit,UNMATCHED_BANK_001
