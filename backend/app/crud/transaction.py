@@ -8,7 +8,7 @@ from uuid import UUID
 
 # Create a single transaction
 def create_transaction(db: Session, transaction: TransactionCreate, user_id: UUID) -> Transaction:
-    db_transaction = Transaction(**transaction.dict(), user_id=user_id)
+    db_transaction = Transaction(**transaction.model_dump(), user_id=user_id)
     db.add(db_transaction)
     db.commit()
     db.refresh(db_transaction)
@@ -16,7 +16,7 @@ def create_transaction(db: Session, transaction: TransactionCreate, user_id: UUI
 
 # Create multiple transactions in bulk
 def create_transactions_bulk(db: Session, transactions: List[TransactionCreate], user_id: UUID) -> List[Transaction]:
-    db_transactions = [Transaction(**t.dict(), user_id=user_id) for t in transactions]
+    db_transactions = [Transaction(**t.model_dump(), user_id=user_id) for t in transactions]
 
     # Option 1: Use add_all() for ORM support (recommended if you want to return ORM objects)
     db.add_all(db_transactions)
@@ -52,7 +52,7 @@ def get_transactions_filtered(
         query = query.filter(Transaction.amount <= max_amount)
     return query.order_by(Transaction.date.desc()).all()
 
-def get_transactions_by_ids(db: Session, ids: List[int], user_id: UUID) -> List[Transaction]:
+def get_transactions_by_ids(db: Session, ids: List[UUID], user_id: UUID) -> List[Transaction]:
     if not ids:
         return []
     return db.query(Transaction).filter(Transaction.user_id == user_id, Transaction.id.in_(ids)).all()

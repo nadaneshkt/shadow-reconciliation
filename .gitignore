@@ -10,3 +10,5 @@ __pycache__/
 # Node / frontend build artifacts
 node_modules/
 dist/
+
+.claude/

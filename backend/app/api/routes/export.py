@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse, JSONResponse
 from sqlalchemy.orm import Session
-from typing import Optional
+from typing import List, Optional
+from uuid import UUID
 from app.auth.auth import get_current_user, get_db
 from app.models.user import User
 from app.crud.transaction import get_transactions_by_ids, get_transactions_by_source, get_transactions_filtered
 from app.crud.mismatch_review import get_reviews_by_user
+from app.crud.mismatch import get_mismatches_by_user
 from app.crud.settings import get_matching_setting_by_user
 from app.schemas.transaction import TransactionRead
 from app.schemas.mismatch_review import MismatchReviewRead
@@ -25,9 +27,17 @@ def export_reconciliation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    def parse_transaction_ids(raw: Optional[str]) -> Optional[List[UUID]]:
+        if raw is None:
+            return None
+        try:
+            return [UUID(part.strip()) for part in raw.split(",") if part.strip()]
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid transaction IDs.")
+
     # Parse transaction_ids if provided
-    ids_a = [int(x) for x in transaction_ids_a.split(",")] if transaction_ids_a else None
-    ids_b = [int(x) for x in transaction_ids_b.split(",")] if transaction_ids_b else None
+    ids_a = parse_transaction_ids(transaction_ids_a)
+    ids_b = parse_transaction_ids(transaction_ids_b)
 
     # Fetch datasets (same as /reconcile)
     if ids_a is not None:
@@ -62,19 +72,38 @@ def export_reconciliation(
         source_b=source_b,
     )
 
-    # Convert to export format
-    matched = [{"a": pair.a.dict(), "b": pair.b.dict()} for pair in result.exact_matches]
+    # Convert to export format (JSON-safe primitives)
+    matched = [
+        {"a": pair.a.model_dump(mode="json"), "b": pair.b.model_dump(mode="json")}
+        for pair in result.exact_matches
+    ]
     # Add fuzzy matches to matched
-    matched.extend([{"a": group.pair.a.dict(), "b": group.pair.b.dict()} for group in result.fuzzy_matches])
+    matched.extend(
+        {"a": group.pair.a.model_dump(mode="json"), "b": group.pair.b.model_dump(mode="json")}
+        for group in result.fuzzy_matches
+    )
 
-    unmatched_a = [t.dict() for t in result.unmatched_a]
-    unmatched_b = [t.dict() for t in result.unmatched_b]
-    duplicates_a = [t.dict() for t in result.duplicates_a]
-    duplicates_b = [t.dict() for t in result.duplicates_b]
-    batch_matches = [bm.dict() for bm in result.batch_matches]
+    unmatched_a = [t.model_dump(mode="json") for t in result.unmatched_a]
+    unmatched_b = [t.model_dump(mode="json") for t in result.unmatched_b]
+    duplicates_a = [t.model_dump(mode="json") for t in result.duplicates_a]
+    duplicates_b = [t.model_dump(mode="json") for t in result.duplicates_b]
+    batch_matches = [bm.model_dump(mode="json") for bm in result.batch_matches]
 
     # Fetch reviews
-    reviews = [MismatchReviewRead.model_validate(r).dict() for r in get_reviews_by_user(db, user_id=current_user.id)]
+    reviews = [
+        MismatchReviewRead.model_validate(r).model_dump(mode="json")
+        for r in get_reviews_by_user(db, user_id=current_user.id)
+    ]
+
+    # Fetch saved mismatches (for resolved status / resolution_notes in CSV export)
+    saved_mismatches = [
+        {
+            "transaction_id": str(m.transaction_id),
+            "resolved": m.resolved,
+            "resolution_notes": m.resolution_notes,
+        }
+        for m in get_mismatches_by_user(db, user_id=current_user.id)
+    ]
 
     if not (matched or unmatched_a or unmatched_b or duplicates_a or duplicates_b or batch_matches or reviews):
         raise HTTPException(status_code=404, detail="No reconciliation results to export.")
@@ -90,5 +119,14 @@ def export_reconciliation(
             "reviews": reviews
         })
     else:
-        csv_str = generate_reconciliation_csv(matched, unmatched_a, unmatched_b, duplicates_a, duplicates_b, reviews)
+        csv_str = generate_reconciliation_csv(
+            matched,
+            unmatched_a,
+            unmatched_b,
+            duplicates_a,
+            duplicates_b,
+            reviews,
+            batch_matches=batch_matches,
+            mismatches=saved_mismatches,
+        )
         return StreamingResponse(io.StringIO(csv_str), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=reconciliation_report.csv"}) 

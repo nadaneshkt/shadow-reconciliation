@@ -12,14 +12,14 @@ from fastapi import Body
 router = APIRouter(prefix="/api/mismatches", tags=["mismatches"])
 
 @router.patch("/{mismatch_id}/resolve", response_model=MismatchRead)
-async def resolve_mismatch_endpoint(
+def resolve_mismatch_endpoint(
     mismatch_id: UUID = Path(...),
     req: Optional[MismatchResolveRequest] = Body(default=None),
     current_user: User = Depends(require_roles("analyst", "manager")),
     db: Session = Depends(get_db)
 ):
     resolution_notes = req.resolution_notes if req else None
-    result = await resolve_mismatch(db, mismatch_id, current_user.id, resolution_notes)
+    result = resolve_mismatch(db, mismatch_id, current_user.id, resolution_notes)
     if result is None:
         raise HTTPException(status_code=404, detail="Mismatch not found.")
     if result is False:

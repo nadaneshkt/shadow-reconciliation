@@ -1,7 +1,7 @@
 # app/api/routes/reviews.py
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from uuid import UUID
 
 from app.auth.auth import get_current_user, get_db
@@ -13,9 +13,9 @@ router = APIRouter()
     "/reconcile/mismatches/{run_id}",
     response_model=schemas.reconciliation.ReconciliationReviewOut,
 )
-async def get_mismatches_for_run(
+def get_mismatches_for_run(
     run_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
     mismatches = crud.reconciliation.get_mismatches_for_run(
@@ -31,4 +31,3 @@ async def get_mismatches_for_run(
         )
 
     return mismatches
-

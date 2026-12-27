@@ -807,6 +807,21 @@ function Dashboard() {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-full">
             {/* Left: Main content */}
             <div className="col-span-2 flex flex-col gap-4">
+              {/* Quick Demo Tip — shown only when no transactions have been uploaded yet */}
+              {transactions.length === 0 && (
+                <div className="bg-blue-50 border border-blue-300 rounded-xl px-5 py-4 flex items-start gap-3">
+                  <span className="text-2xl select-none">💡</span>
+                  <div>
+                    <p className="font-semibold text-blue-800 mb-1">Quick Demo Tip</p>
+                    <p className="text-sm text-blue-700">
+                      Upload <code className="bg-blue-100 px-1 rounded">orders</code> and{" "}
+                      <code className="bg-blue-100 px-1 rounded">bank</code> CSVs from{" "}
+                      <code className="bg-blue-100 px-1 rounded">backend/tests/data/</code> to preview
+                      1:1 exact/fuzzy matching <strong>and</strong> 1:many batch matching with fee deduction breakdown.
+                    </p>
+                  </div>
+                </div>
+              )}
               {/* Summary cards row */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
                 <div className="rounded-2xl bg-gradient-to-tr from-purple-50 to-purple-200 p-4 shadow-md flex flex-col items-start">

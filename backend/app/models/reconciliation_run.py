@@ -23,6 +23,16 @@ class ReconciliationRun(Base):
 
     run_timestamp = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
+    @property
+    def batch_matches(self):
+        """Batch matches are stored inside settings_used for backward compatibility."""
+        settings = self.settings_used
+        if isinstance(settings, dict):
+            matches = settings.get("batch_matches", [])
+            if isinstance(matches, list):
+                return matches
+        return []
+
     # ✅ Relationships
     user = relationship("User", back_populates="reconciliation_runs")
 

@@ -1,7 +1,41 @@
-from typing import List, Any, Optional
+from typing import List, Any, Dict, Optional
 from app.schemas.transaction import TransactionRead
 from app.schemas.reconciliation import ReconciliationResult, TransactionPair, FuzzyMatchGroup, BatchMatch
 from collections import defaultdict
+
+
+_SETTING_KEYS = ("amount_tolerance", "date_tolerance_days", "ignore_case_in_reference")
+
+
+def _serializable_settings(settings: Any) -> Dict[str, Any]:
+    """Return only JSON-safe matching settings.
+
+    SQLAlchemy model instances keep ``_sa_instance_state`` (an InstanceState)
+    inside ``__dict__``. Copying that dictionary directly poisons the Pydantic
+    response with an unserializable object, so only public scalar settings are
+    kept.
+    """
+    if isinstance(settings, dict):
+        raw = settings
+    else:
+        raw = {}
+        try:
+            raw.update(vars(settings))
+        except TypeError:
+            pass
+        for key in _SETTING_KEYS:
+            if key not in raw and hasattr(settings, key):
+                raw[key] = getattr(settings, key)
+
+    serialized: Dict[str, Any] = {}
+    for key, value in raw.items():
+        key_str = str(key)
+        if key_str.startswith("_"):
+            continue
+        if value is None or isinstance(value, (str, int, float, bool)):
+            serialized[key_str] = value
+    return serialized
+
 
 def reconcile_transactions(
     transactions: List[TransactionRead],
@@ -13,6 +47,13 @@ def reconcile_transactions(
     Core reconciliation logic: Matches transactions based on strict and fuzzy rules.
     Transactions are split into source A and source B using their actual `source` value.
     """
+
+    # Normalize to pure Pydantic models up front so ORM state never leaks into
+    # reconciliation results or the JSON payload sent to persistence.
+    transactions = [
+        t if isinstance(t, TransactionRead) else TransactionRead.model_validate(t)
+        for t in transactions
+    ]
 
     # === Step 1: Split Transactions into Two Groups by source ===
     available_sources: List[str] = []
@@ -40,8 +81,12 @@ def reconcile_transactions(
 
     # === Step 2: Pull reconciliation settings ===
     amount_tol = getattr(settings, 'amount_tolerance', 0.0)
+    if amount_tol is None:
+        amount_tol = 0.0
     date_tol = getattr(settings, 'date_tolerance_days', 0)
-    ignore_case = getattr(settings, 'ignore_case_in_reference', False)
+    if date_tol is None:
+        date_tol = 0
+    ignore_case = bool(getattr(settings, 'ignore_case_in_reference', False))
 
     # === Step 3: Deduplication ===
     def txn_key(txn: TransactionRead):
@@ -176,6 +221,10 @@ def reconcile_transactions(
                 estimated_deductions = gross_amount - b.amount
                 deduction_pct = (abs(estimated_deductions) / gross_amount * 100) if gross_amount != 0 else 0.0
                 variance = round(gross_amount - b.amount, 2)
+                _breakdown_a = (
+                    {"total_deductions": round(estimated_deductions, 2), "residual_variance": variance}
+                    if estimated_deductions > 0 else None
+                )
                 batch_matches.append(BatchMatch(
                     batch_transaction=TransactionRead.model_validate(b),
                     component_transactions=[TransactionRead.model_validate(t) for t in group],
@@ -183,7 +232,8 @@ def reconcile_transactions(
                     estimated_deductions=round(estimated_deductions, 2),
                     deduction_pct=round(deduction_pct, 2),
                     variance=variance,
-                    match_reason="1:many batch within reference group"
+                    match_reason="1:many batch within reference group",
+                    deduction_breakdown=_breakdown_a,
                 ))
                 used_a_ids.update(t.id for t in group)
                 used_b_ids_batch.add(b.id)
@@ -206,6 +256,8 @@ def reconcile_transactions(
         for grp_date, group in date_groups.items():
             if len(group) < 2:
                 continue
+            if any(t.id in used_a_ids for t in group):
+                continue
             if abs((grp_date - b.date).days) > date_tol:
                 continue
             gross_amount = sum(t.amount for t in group)
@@ -213,6 +265,10 @@ def reconcile_transactions(
                 estimated_deductions = gross_amount - b.amount
                 deduction_pct = (abs(estimated_deductions) / gross_amount * 100) if gross_amount != 0 else 0.0
                 variance = round(gross_amount - b.amount, 2)
+                _breakdown_b = (
+                    {"total_deductions": round(estimated_deductions, 2), "residual_variance": variance}
+                    if estimated_deductions > 0 else None
+                )
                 batch_matches.append(BatchMatch(
                     batch_transaction=TransactionRead.model_validate(b),
                     component_transactions=[TransactionRead.model_validate(t) for t in group],
@@ -220,7 +276,8 @@ def reconcile_transactions(
                     estimated_deductions=round(estimated_deductions, 2),
                     deduction_pct=round(deduction_pct, 2),
                     variance=variance,
-                    match_reason="1:many date-window batch + fee tolerance"
+                    match_reason="1:many date-window batch + fee tolerance",
+                    deduction_breakdown=_breakdown_b,
                 ))
                 used_a_ids.update(t.id for t in group)
                 used_b_ids_batch.add(b.id)
@@ -239,5 +296,5 @@ def reconcile_transactions(
         unmatched_b=unmatched_b_final,
         duplicates_a=duplicates_a,
         duplicates_b=duplicates_b,
-        settings_used=getattr(settings, '__dict__', {})
+        settings_used=_serializable_settings(settings)
     )

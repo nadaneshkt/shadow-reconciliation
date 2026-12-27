@@ -11,7 +11,7 @@ def get_user_by_email(db: Session, email: str):
 def create_user(db: Session, user: UserCreate, hashed_password: str):
     db_user = User(
         email=user.email,
-        hashed_password=user.password,
+        hashed_password=hashed_password,
         full_name=user.full_name,
         role=user.role
     )

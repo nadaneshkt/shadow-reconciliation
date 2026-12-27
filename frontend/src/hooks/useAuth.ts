@@ -13,7 +13,7 @@ export function useAuth() {
   // Query for the current user's profile
   const {
     data: user,
-    isFetching: loading,
+    isLoading,
   } = useQuery<UserProfile>({
     queryKey: ['currentUserProfile'],
     queryFn: fetchCurrentUserProfile,
@@ -67,7 +67,9 @@ export function useAuth() {
   return {
     isAuthenticated: !!token,
     user,
-    loading,
+    // Only block on the initial profile load; background refetches keep the
+    // user authenticated as long as the token is still present.
+    loading: !!token && isLoading,
     login: loginMutation.mutateAsync,
     register: registerMutation.mutate,
     logout,

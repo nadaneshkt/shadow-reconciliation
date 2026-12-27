@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query, File, Uplo
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date
+from uuid import UUID
 import csv
 from io import StringIO, TextIOWrapper
 from collections import defaultdict
@@ -95,8 +96,8 @@ def map_columns(
 
 @router.post("/reconcile", response_model=ReconciliationResult)
 def reconcile_transactions(
-    transaction_ids_a: Optional[List[int]] = Body(None),
-    transaction_ids_b: Optional[List[int]] = Body(None),
+    transaction_ids_a: Optional[List[UUID]] = Body(None),
+    transaction_ids_b: Optional[List[UUID]] = Body(None),
     source_a: Optional[str] = Body(None),
     source_b: Optional[str] = Body(None),
     current_user: User = Depends(get_current_user),
@@ -147,6 +148,10 @@ def reconcile_transactions(
     matched_keys = set()
     matched_b_ids = set()
     for t in txns_a:
+        # Skip empty references – they must not exact-match
+        if not (t.reference or "").strip():
+            unmatched_a.append(t)
+            continue
         key = txn_key(t)
         if key in b_lookup:
             exact_matches.append(TransactionPair(a=TransactionRead.model_validate(t), b=TransactionRead.model_validate(b_lookup[key])))
@@ -257,7 +262,5 @@ def delete_all_transactions(
     current_user: User = Depends(require_roles("analyst", "manager")),
     db: Session = Depends(get_db)
 ):
-    deleted = delete_all_transactions_for_user(db, current_user.id)
-    if deleted == 0:
-        return {"detail": "No transactions to delete."}
-    return {"detail": f"Deleted {deleted} transactions."}
+    delete_all_transactions_for_user(db, current_user.id)
+    return None

@@ -2,13 +2,9 @@ import os
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
-import os
-from app.api.routes import health
-from app.api.routes import auth
-from app.api.routes import me
+from app.api.routes import health, auth, me, transactions, reviews, settings, export, reconciliation
 from app.db.database import Base, engine
 from app.models.user import User
-from app.api.routes import health, me, transactions, reviews, settings, export, reconciliation
 from app.api.routes import mismatch
 from app.api.routes import mismatches
 from app.api.routes import mismatch_review

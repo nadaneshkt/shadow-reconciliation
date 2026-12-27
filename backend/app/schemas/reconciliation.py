@@ -22,6 +22,7 @@ class BatchMatch(BaseModel):
     deduction_pct: float
     variance: float
     match_reason: str
+    deduction_breakdown: Optional[Dict[str, float]] = None
 
     class Config:
         from_attributes = True
@@ -57,6 +58,7 @@ class ReconciliationRunOut(BaseModel):
     user_id: UUID4
     exact_matches: List[TransactionPair]
     fuzzy_matches: List[FuzzyMatchGroup]
+    batch_matches: List[BatchMatch] = []
     unmatched_a: List[TransactionRead]
     unmatched_b: List[TransactionRead]
     duplicates_a: List[TransactionRead]
@@ -102,11 +104,10 @@ class TransactionOut(BaseModel):
     date: date
     amount: float
     currency: str
-    description: str
-    type: str
-    reference: str
-    source: Optional[str]
-    
+    description: Optional[str] = None
+    type: Optional[str] = None
+    reference: Optional[str] = None
+    source: Optional[str] = None
 
     class Config:
         from_attributes = True

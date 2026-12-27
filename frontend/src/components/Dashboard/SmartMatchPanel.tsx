@@ -155,7 +155,10 @@ export default function SmartMatchPanel({ onMatchUpdate }: SmartMatchPanelProps)
   if (loading) {
     return (
       <div className="bg-white rounded-lg shadow-md p-6">
-        <h2 className="text-xl font-semibold mb-4">Smart Match Suggestions</h2>
+        <h2 className="text-xl font-semibold mb-1">Heuristic Reference Matcher</h2>
+        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-4 inline-block">
+          Coming in v2 — AI-powered suggestions
+        </p>
         <div className="flex items-center justify-center py-8">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
           <span className="ml-2">Loading suggestions...</span>
@@ -167,7 +170,10 @@ export default function SmartMatchPanel({ onMatchUpdate }: SmartMatchPanelProps)
   if (error) {
     return (
       <div className="bg-white rounded-lg shadow-md p-6">
-        <h2 className="text-xl font-semibold mb-4">Smart Match Suggestions</h2>
+        <h2 className="text-xl font-semibold mb-1">Heuristic Reference Matcher</h2>
+        <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-2 py-1 mb-4 inline-block">
+          Coming in v2 — AI-powered suggestions
+        </p>
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
           {error}
         </div>
@@ -177,8 +183,13 @@ export default function SmartMatchPanel({ onMatchUpdate }: SmartMatchPanelProps)
 
   return (
     <div className="bg-white rounded-lg shadow-md p-6">
-      <div className="flex justify-between items-center mb-6">
-        <h2 className="text-xl font-semibold">Smart Match Suggestions</h2>
+      <div className="flex justify-between items-center mb-2">
+        <div>
+          <h2 className="text-xl font-semibold">Heuristic Reference Matcher</h2>
+          <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1 inline-block">
+            Coming in v2 — AI-powered suggestions
+          </p>
+        </div>
         <button
           onClick={fetchSuggestedMatches}
           className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-md text-sm"

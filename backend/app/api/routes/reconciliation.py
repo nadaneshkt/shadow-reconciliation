@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Body, Depends, HTTPException
+from types import SimpleNamespace
 from sqlalchemy.orm import Session
 from app.auth.auth import get_current_user, get_db, require_roles
 from app.models.user import User
@@ -32,11 +33,11 @@ def run_reconciliation(
     # Fetch matching settings or use defaults
     settings = get_matching_setting_by_user(db, user_id=current_user.id)
     if not settings:
-        settings = type("Settings", (), {
-            "amount_tolerance": 0.0,
-            "date_tolerance_days": 0,
-            "ignore_case_in_reference": False
-        })()
+        settings = SimpleNamespace(
+            amount_tolerance=0.0,
+            date_tolerance_days=0,
+            ignore_case_in_reference=False,
+        )
     # Run reconciliation logic scoped to the selected sources
     result = reconcile_transactions(
         transactions,
@@ -78,11 +79,11 @@ def run_and_save_reconciliation(
 
     if not settings:
         # Default matching settings
-        settings = type("Settings", (), {
-            "amount_tolerance": 0.0,
-            "date_tolerance_days": 0,
-            "ignore_case_in_reference": False
-        })()
+        settings = SimpleNamespace(
+            amount_tolerance=0.0,
+            date_tolerance_days=0,
+            ignore_case_in_reference=False,
+        )
 
     # Step 2: Run reconciliation engine scoped to the selected sources
     result = reconcile_transactions(
@@ -92,22 +93,28 @@ def run_and_save_reconciliation(
         source_b=source_b,
     )
 
-    def to_dict_list(objs):
-        return [obj.dict() if hasattr(obj, "dict") else obj for obj in objs]
+    # Dump every result collection to JSON-safe primitives before saving.
+    def to_json_list(items):
+        return [item.model_dump(mode="json") for item in items]
+
+    batch_matches = to_json_list(result.batch_matches)
+    settings_used = {
+        key: value
+        for key, value in (result.settings_used or {}).items()
+        if not str(key).startswith("_")
+    }
+    settings_used["batch_matches"] = batch_matches
 
     # Step 3: Save reconciliation run
     run_data = ReconciliationRunCreate(
-        exact_matches=result.exact_matches,
-        fuzzy_matches=result.fuzzy_matches,
-        batch_matches=result.batch_matches,
-        unmatched_a=to_dict_list(result.unmatched_a),
-        unmatched_b=to_dict_list(result.unmatched_b),
-        duplicates_a=to_dict_list(result.duplicates_a),
-        duplicates_b=to_dict_list(result.duplicates_b),
-        settings_used={
-            **result.settings_used,
-            "batch_matches": to_dict_list(result.batch_matches),
-        },
+        exact_matches=to_json_list(result.exact_matches),
+        fuzzy_matches=to_json_list(result.fuzzy_matches),
+        batch_matches=batch_matches,
+        unmatched_a=to_json_list(result.unmatched_a),
+        unmatched_b=to_json_list(result.unmatched_b),
+        duplicates_a=to_json_list(result.duplicates_a),
+        duplicates_b=to_json_list(result.duplicates_b),
+        settings_used=settings_used,
     )
 
     saved_run = reconciliation_crud.save_reconciliation_run(

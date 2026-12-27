@@ -1,20 +1,14 @@
 from fastapi import HTTPException
-from datetime import datetime, UTC
-from typing import Dict, Any
-from sqlalchemy.orm import Session
+from datetime import datetime, timezone
+from typing import Dict, Any, List
+from sqlalchemy.orm import Session, selectinload
 from fastapi.encoders import jsonable_encoder
-from datetime import timezone
 from app.models.reconciliation_run import ReconciliationRun
-from app.schemas.reconciliation import ReconciliationRunCreate
+from app.schemas.reconciliation import ReconciliationRunCreate, MismatchOut
 from app.utils.datetime import clean_dates
-from app.schemas.reconciliation import MismatchOut
-from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Mismatch
 from app.models.transaction import Transaction
-from sqlalchemy.future import select
-from sqlalchemy.orm import selectinload
 from uuid import UUID
-from typing import List
 
 
 
@@ -38,11 +32,22 @@ def get_mismatches_for_run(db: Session, run_id: int, user_id: int) -> Dict[str, 
     } 
 
 
-UTC = timezone.utc 
-
 def save_reconciliation_run(db: Session, run_data: ReconciliationRunCreate, user_id: UUID) -> ReconciliationRun:
-    # Use jsonable_encoder to serialize all fields properly (UUIDs, datetimes, nested models)
+    # Use jsonable_encoder to serialize all fields properly (UUIDs, datetimes, nested models).
+    # Callers pass JSON-safe models/dicts, so no ORM objects (e.g. InstanceState) reach here.
     encoded_data = jsonable_encoder(run_data)
+
+    settings_used = encoded_data.get("settings_used") or {}
+    if not isinstance(settings_used, dict):
+        settings_used = {}
+    settings_used = {
+        key: value
+        for key, value in settings_used.items()
+        if not str(key).startswith("_sa_")
+    }
+    batch_matches = encoded_data.get("batch_matches") or []
+    if batch_matches:
+        settings_used = {**settings_used, "batch_matches": batch_matches}
 
     # Validate every transaction that will become a Mismatch before writing anything.
     transaction_ids = []
@@ -81,8 +86,8 @@ def save_reconciliation_run(db: Session, run_data: ReconciliationRunCreate, user
         unmatched_b=encoded_data.get("unmatched_b", []),
         duplicates_a=encoded_data.get("duplicates_a", []),
         duplicates_b=encoded_data.get("duplicates_b", []),
-        settings_used=encoded_data.get("settings_used", {}),
-        run_timestamp=datetime.now(UTC)
+        settings_used=settings_used,
+        run_timestamp=datetime.now(timezone.utc)
     )
 
     db.add(run)
@@ -108,25 +113,17 @@ def get_user_reconciliation_history(db: Session, user_id: UUID):
     )
 
 
-async def get_mismatches_by_run_id(
-    db: AsyncSession,
+def get_mismatches_by_run_id(
+    db: Session,
     run_id: UUID,
-    user_id: UUID
-) -> List[MismatchOut]:
-    result = db.execute(
-        select(Mismatch)
-        .options(selectinload(Mismatch.transaction))  # Eager-load transaction
-        .where(Mismatch.reconciliation_run_id == run_id)
+    user_id: UUID,
+) -> List[Mismatch]:
+    mismatches = (
+        db.query(Mismatch)
+        .options(selectinload(Mismatch.transaction))
+        .filter(Mismatch.reconciliation_run_id == run_id)
+        .all()
     )
-    mismatches = result.scalars().all()
-
-    # Filter to only return mismatches where user owns the transaction
-    #filtered = [
-    #    mismatch for mismatch in mismatches
-    #    if mismatch.transaction and mismatch.transaction.user_id == user_id
-    #]
-
-    #return filtered
     return [
         m for m in mismatches
         if m.transaction and m.transaction.user_id == user_id
